@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Property Services Assistant</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7fb; color: #172033; }
+    .app { min-height: 100vh; display: flex; flex-direction: column; max-width: 960px; margin: 0 auto; background: white; box-shadow: 0 0 40px #23395d12; }
+    header { padding: 22px 28px; border-bottom: 1px solid #e6ebf2; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+    .subtitle { margin: 5px 0 0; color: #667085; font-size: 13px; }
+    .status { display: flex; align-items: center; gap: 7px; color: #087443; font-size: 13px; white-space: nowrap; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #12b76a; }
+    #messages { flex: 1; padding: 28px; overflow-y: auto; min-height: 520px; }
+    .welcome { max-width: 620px; margin: 60px auto; text-align: center; color: #667085; }
+    .welcome h2 { color: #172033; margin-bottom: 8px; }
+    .message { display: flex; margin: 0 0 22px; gap: 12px; }
+    .message.user { justify-content: flex-end; }
+    .bubble { max-width: 78%; padding: 13px 16px; border-radius: 16px; line-height: 1.55; white-space: pre-wrap; }
+    .assistant .bubble { background: #f1f5f9; border-top-left-radius: 4px; }
+    .user .bubble { background: #2563eb; color: white; border-top-right-radius: 4px; }
+    .meta { margin-top: 9px; font-size: 12px; color: #667085; }
+    .citations { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dbe3ee; font-size: 12px; }
+    .citation { margin-top: 7px; padding: 8px 10px; background: white; border: 1px solid #dbe3ee; border-radius: 8px; }
+    .review { display: inline-block; margin-top: 10px; padding: 5px 8px; background: #fff4e5; color: #9a5b00; border-radius: 6px; font-size: 12px; }
+    .ticket { margin-top: 10px; padding: 9px 10px; background: #eef4ff; border-radius: 8px; font-size: 12px; color: #24406d; }
+    form { border-top: 1px solid #e6ebf2; padding: 18px 24px 22px; display: flex; gap: 10px; background: #fff; }
+    textarea { flex: 1; resize: none; min-height: 48px; max-height: 140px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 13px 14px; font: inherit; outline: none; }
+    textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb1a; }
+    button { border: 0; border-radius: 11px; padding: 0 20px; background: #2563eb; color: white; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    @media (max-width: 640px) { header { padding: 18px; } #messages { padding: 18px; min-height: 60vh; } form { padding: 14px; } .bubble { max-width: 90%; } .status { display: none; } }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <h1>Property Services Assistant</h1>
+        <p class="subtitle">Hỏi đáp chính sách chung cư có dẫn nguồn</p>
+      </div>
+      <div class="status"><span class="dot"></span> Đang hoạt động</div>
+    </header>
+    <section id="messages" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <h2>Xin chào 👋</h2>
+        <p>Đặt câu hỏi về nội quy, tiện ích hoặc quy định của chung cư. Câu trả lời sẽ kèm trang nguồn khi tìm thấy.</p>
+      </div>
+    </section>
+    <form id="chat-form">
+      <textarea id="question" placeholder="Ví dụ: Nội quy chung cư quy định gì về khu vực chung?" aria-label="Câu hỏi" required></textarea>
+      <button id="send" type="submit">Gửi</button>
+    </form>
+  </main>
+  <script>
+    const messages = document.getElementById('messages');
+    const form = document.getElementById('chat-form');
+    const input = document.getElementById('question');
+    const send = document.getElementById('send');
+    const sessionId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+
+    function addMessage(role, text, data = {}) {
+      document.getElementById('welcome')?.remove();
+      const row = document.createElement('div');
+      row.className = `message ${role}`;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+
+      if (role === 'assistant') {
+        if (data.citations?.length) {
+          const citations = document.createElement('div');
+          citations.className = 'citations';
+          citations.innerHTML = '<strong>Nguồn tham khảo</strong>';
+          data.citations.forEach(c => {
+            const item = document.createElement('div');
+            item.className = 'citation';
+            item.textContent = `${c.source} — trang ${c.page ?? 'n/a'} (score ${c.score ?? 'n/a'})`;
+            citations.appendChild(item);
+          });
+          bubble.appendChild(citations);
+        }
+        if (data.needs_human_review) {
+          const review = document.createElement('span');
+          review.className = 'review';
+          review.textContent = 'Cần nhân viên kiểm tra thêm';
+          bubble.appendChild(review);
+        }
+        if (data.ticket_draft) {
+          const ticket = document.createElement('div');
+          ticket.className = 'ticket';
+          ticket.textContent = `Ticket nháp: ${data.ticket_draft.intent} · urgency ${data.ticket_draft.urgency}`;
+          bubble.appendChild(ticket);
+        }
+      }
+      row.appendChild(bubble);
+      messages.appendChild(row);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (!question) return;
+      addMessage('user', question);
+      input.value = '';
+      input.disabled = true;
+      send.disabled = true;
+      send.textContent = 'Đang trả lời…';
+      try {
+        const response = await fetch('/ask', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({question, session_id: sessionId})
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Request failed');
+        addMessage('assistant', data.answer, data);
+      } catch (error) {
+        addMessage('assistant', `Không thể xử lý câu hỏi: ${error.message}`);
+      } finally {
+        input.disabled = false;
+        send.disabled = false;
+        send.textContent = 'Gửi';
+        input.focus();
+      }
+    });
+
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); }
+    });
+  </script>
+</body>
+</html>
